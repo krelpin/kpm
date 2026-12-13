@@ -29,6 +29,7 @@ public class HelpCommand implements KpmCommand {
         Console.println("  check                               Type & borrow check without producing a binary");
         Console.println("  test [filter]                       Compile and run @Test suites under src/test/");
         Console.println("  clean                               Remove target/ build artifacts");
+        Console.println("  add <name> [--version <v>]          Add a package from the Krelpin registry");
         Console.println("  add <name> --path <dir>             Add a local path dependency");
         Console.println("  add <name> --git <url|owner/repo> [--branch|--tag|--rev]");
         Console.println("                                      Add a Git/GitHub dependency (cached in ~/.kpm/git)");

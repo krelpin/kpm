@@ -5,4 +5,4 @@ edition = 2026
 entry = "src/main/kpm/Main.krp"
 
 [dependencies]
-krelpin-toml = { path = "../krelpin-toml" }
+krelpin-toml = "0.1.0"

@@ -1,0 +1,141 @@
+package kpm.resolver;
+
+import kpm.model.DepSource;
+import kpm.model.KpmError;
+import std.env.Env;
+import std.fs.Dir;
+import std.fs.File;
+import std.fs.IoError;
+import std.io.Console;
+import std.path.Path;
+import std.process.Command;
+import toml.Toml;
+import toml.model.TomlError;
+import toml.model.TomlValue;
+
+/**
+ * Syncs the central Krelpin package registry and resolves versioned dependencies to Git sources.
+ */
+public class RegistryClient {
+    public String registryUrl() {
+        return Env.getOr("KPM_REGISTRY", "https://github.com/krelpin/registry.git");
+    }
+
+    public String cacheDir() {
+        String? custom = Env.get("KPM_HOME");
+        if (custom != null) {
+            String base = custom ?: "";
+            return Path.join(&base, "registry");
+        }
+        String home = Env.getOr("HOME", ".");
+        String kpmDir = Path.join(&home, ".kpm");
+        return Path.join(&kpmDir, "registry");
+    }
+
+    public String ensureIndex() throws KpmError {
+        String dir = this.cacheDir();
+        if (Dir.exists(&dir)) {
+            return dir;
+        }
+        String parent = Path.parent(&dir);
+        if (!parent.isEmpty() && !Dir.createAll(&parent)) {
+            throw new KpmError(String.format("failed to create registry cache dir '{}'", &parent));
+        }
+        String url = this.registryUrl();
+        Console.println(String.format("    Updating registry index ({})", &url));
+        mut var cmd = new Command("git");
+        cmd.arg("clone");
+        cmd.arg("--depth");
+        cmd.arg("1");
+        cmd.arg(&url);
+        cmd.arg(&dir);
+        int code = cmd.status();
+        if (code != 0) {
+            throw new KpmError(String.format("failed to clone registry '{}' (exit code {})", &url, code));
+        }
+        return dir;
+    }
+
+    public void updateIndex() throws KpmError {
+        String dir = this.cacheDir();
+        if (!Dir.exists(&dir)) {
+            String _cloned = this.ensureIndex();
+            return;
+        }
+        Console.println("    Updating registry index");
+        mut var cmd = new Command("git");
+        cmd.arg("-C");
+        cmd.arg(&dir);
+        cmd.arg("pull");
+        cmd.arg("--ff-only");
+        int code = cmd.status();
+        if (code != 0) {
+            throw new KpmError(String.format("failed to update registry index (exit code {})", code));
+        }
+    }
+
+    public DepSource resolve(&String name, &String requestedVersion) throws KpmError {
+        String dir = this.ensureIndex();
+        String pkgDir = Path.join(&dir, "packages");
+        String pkgFile = Path.join(&pkgDir, &String.format("{}.toml", name));
+        if (!File.exists(&pkgFile)) {
+            throw new KpmError(String.format("package '{}' not found in registry", name));
+        }
+        mut String raw = "";
+        try {
+            raw = File.readText(&pkgFile);
+        } catch (IoError e) {
+            throw new KpmError(e.describe());
+        }
+        TomlValue doc = this.parsePkg(&raw, &pkgFile);
+        TomlValue? versionsOpt = doc.get("versions");
+        if (versionsOpt == null) {
+            throw new KpmError(String.format("registry entry '{}' has no versions", name));
+        }
+        TomlValue versions = versionsOpt ?: TomlValue.emptyArray();
+        if (versions.len() == 0) {
+            throw new KpmError(String.format("registry entry '{}' has no versions", name));
+        }
+
+        mut int matchIdx = -1;
+        if (requestedVersion.isEmpty() || requestedVersion == "*") {
+            matchIdx = versions.len() - 1;
+        } else {
+            for (mut int i = 0; i < versions.len(); i++) {
+                var entry = versions.at(i) ?: TomlValue.emptyTable();
+                String ver = entry.getString("version") ?: "";
+                if (&ver == requestedVersion) {
+                    matchIdx = i;
+                    break;
+                }
+            }
+        }
+        if (matchIdx < 0) {
+            throw new KpmError(String.format(
+                "version '{}' of package '{}' not found in registry",
+                requestedVersion,
+                name
+            ));
+        }
+
+        var chosen = versions.at(matchIdx) ?: TomlValue.emptyTable();
+        String gitUrl = chosen.getString("git") ?: "";
+        if (gitUrl.isEmpty()) {
+            throw new KpmError(String.format("registry entry '{}' version '{}' is missing 'git' url", name, requestedVersion));
+        }
+        return DepSource.Git(
+            gitUrl,
+            chosen.getString("branch") ?: "",
+            chosen.getString("tag") ?: "",
+            chosen.getString("rev") ?: ""
+        );
+    }
+
+    private TomlValue parsePkg(&String raw, &String path) throws KpmError {
+        try {
+            return Toml.parse(raw);
+        } catch (TomlError e) {
+            throw new KpmError(String.format("corrupt registry file '{}': {}", path, e.toString()));
+        }
+    }
+}

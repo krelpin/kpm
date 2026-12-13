@@ -131,7 +131,7 @@ public class ArgParser {
 
     private CliCommand parseAdd(&Vec<String> args) throws KpmError {
         if (args.len() < 3) {
-            throw new KpmError("usage: kpm add <name> (--path <dir> | --git <url|owner/repo>) [--branch <b> | --tag <t> | --rev <sha>]");
+            throw new KpmError("usage: kpm add <name> [--version <v> | --path <dir> | --git <url|owner/repo>]");
         }
         String name = "" + &args[2];
         mut String depPath = "";
@@ -139,6 +139,7 @@ public class ArgParser {
         mut String branch = "";
         mut String tag = "";
         mut String rev = "";
+        mut String version = "";
 
         for (mut int i = 3; i < args.len(); i++) {
             var flag = &args[i];
@@ -147,6 +148,9 @@ public class ArgParser {
                 i++;
             } else if (flag == "--git" && i + 1 < args.len()) {
                 gitUrl = this.normalizeGitUrl(&args[i + 1]);
+                i++;
+            } else if (flag == "--version" && i + 1 < args.len()) {
+                version = "" + &args[i + 1];
                 i++;
             } else if (flag == "--branch" && i + 1 < args.len()) {
                 branch = "" + &args[i + 1];
@@ -167,7 +171,8 @@ public class ArgParser {
         if (!gitUrl.isEmpty()) {
             return CliCommand.Add(name, DepSource.Git(gitUrl, branch, tag, rev));
         }
-        throw new KpmError("specify '--path <dir>' or '--git <url|owner/repo>'");
+        String ver = version.isEmpty() ? "*" : version;
+        return CliCommand.Add(name, DepSource.Registry(ver));
     }
 
     private String normalizeGitUrl(&String raw) {
