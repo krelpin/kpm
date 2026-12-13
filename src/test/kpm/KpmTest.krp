@@ -16,7 +16,7 @@ import toml.model.TomlValue;
 
 public class KpmTest {
     @Test
-    public static void parsesCliFlagsAndGitShorthand() throws KpmError {
+    public static void parsesCliFlagsAndGitDependency() throws KpmError {
         var parser = new ArgParser();
 
         mut Vec<String> a1 = new Vec<String>();
@@ -37,7 +37,7 @@ public class KpmTest {
         a2.push("add");
         a2.push("toml");
         a2.push("--git");
-        a2.push("krelpin-lang/krelpin-toml");
+        a2.push("https://example.com/krelpin-toml.git");
         a2.push("--tag");
         a2.push("v0.1.0");
         CliCommand c2 = parser.parse(&a2);
@@ -45,7 +45,7 @@ public class KpmTest {
             CliCommand.Add(_, src) -> src.describe(),
             _ -> ""
         };
-        Assert.eqStr(&desc, "git = \"https://github.com/krelpin-lang/krelpin-toml.git\", tag = \"v0.1.0\"");
+        Assert.eqStr(&desc, "git = \"https://example.com/krelpin-toml.git\", tag = \"v0.1.0\"");
 
         mut Vec<String> a3 = new Vec<String>();
         a3.push("kpm");

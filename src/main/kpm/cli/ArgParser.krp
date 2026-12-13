@@ -131,7 +131,7 @@ public class ArgParser {
 
     private CliCommand parseAdd(&Vec<String> args) throws KpmError {
         if (args.len() < 3) {
-            throw new KpmError("usage: kpm add <name> [--version <v> | --path <dir> | --git <url|owner/repo>]");
+            throw new KpmError("usage: kpm add <name> [--version <v> | --path <dir> | --git <url>]");
         }
         String name = "" + &args[2];
         mut String depPath = "";
@@ -147,7 +147,7 @@ public class ArgParser {
                 depPath = "" + &args[i + 1];
                 i++;
             } else if (flag == "--git" && i + 1 < args.len()) {
-                gitUrl = this.normalizeGitUrl(&args[i + 1]);
+                gitUrl = "" + &args[i + 1];
                 i++;
             } else if (flag == "--version" && i + 1 < args.len()) {
                 version = "" + &args[i + 1];
@@ -173,13 +173,6 @@ public class ArgParser {
         }
         String ver = version.isEmpty() ? "*" : version;
         return CliCommand.Add(name, DepSource.Registry(ver));
-    }
-
-    private String normalizeGitUrl(&String raw) {
-        if (raw.contains("://") || raw.contains("@")) {
-            return "" + raw;
-        }
-        return String.format("https://github.com/{}.git", raw);
     }
 
     private CliCommand parseTest(&Vec<String> args) throws KpmError {

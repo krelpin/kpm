@@ -31,8 +31,8 @@ public class HelpCommand implements KpmCommand {
         Console.println("  clean                               Remove target/ build artifacts");
         Console.println("  add <name> [--version <v>]          Add a package from the Krelpin registry");
         Console.println("  add <name> --path <dir>             Add a local path dependency");
-        Console.println("  add <name> --git <url|owner/repo> [--branch|--tag|--rev]");
-        Console.println("                                      Add a Git/GitHub dependency (cached in ~/.kpm/git)");
+        Console.println("  add <name> --git <url> [--branch|--tag|--rev]");
+        Console.println("                                      Add a Git dependency (cached in ~/.kpm/git)");
         Console.println("  remove <name>                       Remove a dependency from krelpin.toml");
         Console.println("  update                              Refresh cached Git dependencies");
         Console.println("  target                              Show host target triple from system toolchain");
