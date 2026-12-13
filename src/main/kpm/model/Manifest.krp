@@ -1,0 +1,17 @@
+package kpm.model;
+
+import kpm.model.Dependency;
+
+/**
+ * Parsed representation of a {@code krelpin.toml} project manifest.
+ */
+@Getters
+@AllArgsConstructor
+@Builder
+public class Manifest {
+    private String name;
+    private String version;
+    private long edition;
+    private String entry;
+    private Vec<Dependency> dependencies;
+}

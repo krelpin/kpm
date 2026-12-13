@@ -1,0 +1,52 @@
+package kpm.model;
+
+import kpm.model.BuildProfile;
+import std.env.Env;
+import std.path.Path;
+import std.process.Command;
+import std.process.ProcessOutput;
+
+/**
+ * Target triple metadata and output directory layout, querying the host C toolchain dynamically.
+ */
+@Getters
+@AllArgsConstructor
+public class TargetTriple {
+    private String triple;
+
+    public bool isHost() {
+        return this.triple.isEmpty();
+    }
+
+    public String outputDir(&BuildProfile profile) {
+        if (this.triple.isEmpty()) {
+            return Path.join("target", &profile.dirName());
+        }
+        String targetRoot = Path.join("target", &this.triple);
+        return Path.join(&targetRoot, &profile.dirName());
+    }
+
+    public String binaryExtension() {
+        if (this.triple.contains("windows")) {
+            return ".exe";
+        }
+        if (this.triple.startsWith("wasm")) {
+            return ".wasm";
+        }
+        return "";
+    }
+
+    public static String detectHost() {
+        String cc = Env.getOr("CC", "cc");
+        mut var cmd = new Command(&cc);
+        cmd.arg("-dumpmachine");
+        ProcessOutput out = cmd.output();
+        if (out.isOk()) {
+            String detected = out.getStdout().trim();
+            if (!detected.isEmpty()) {
+                return detected;
+            }
+        }
+        return Env.osName();
+    }
+}

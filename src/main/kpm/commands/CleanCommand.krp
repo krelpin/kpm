@@ -1,0 +1,42 @@
+package kpm.commands;
+
+import kpm.commands.KpmCommand;
+import kpm.manifest.ManifestLoader;
+import kpm.model.KpmError;
+import kpm.model.Workspace;
+import std.fs.Dir;
+import std.fs.File;
+import std.io.Console;
+import std.path.Path;
+
+/**
+ * Removes build artifacts from {@code target/} for a package or workspace ({@code kpm clean}).
+ */
+public class CleanCommand implements KpmCommand {
+    private ManifestLoader loader = new ManifestLoader();
+
+    public void execute() throws KpmError {
+        if (File.exists("krelpin.toml")) {
+            Workspace? ws = this.loader.loadWorkspace("krelpin.toml");
+            if (ws != null) {
+                var w = ws ?: new Workspace(new Vec<String>());
+                var members = w.getMembers();
+                for (var member : members) {
+                    String memberTarget = Path.join(member, "target");
+                    this.cleanDir(&memberTarget);
+                }
+            }
+        }
+        this.cleanDir("target");
+    }
+
+    private void cleanDir(&String targetDir) throws KpmError {
+        if (!Dir.exists(targetDir)) {
+            return;
+        }
+        if (!Dir.removeAll(targetDir)) {
+            throw new KpmError(String.format("failed to remove '{}'", targetDir));
+        }
+        Console.println(String.format("     Removed '{}' build artifacts", targetDir));
+    }
+}

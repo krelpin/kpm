@@ -1,0 +1,156 @@
+package kpm.commands;
+
+import kpm.manifest.ManifestLoader;
+import kpm.model.BuildProfile;
+import kpm.model.KpmError;
+import kpm.model.Manifest;
+import kpm.model.TargetTriple;
+import kpm.model.Workspace;
+import kpm.resolver.DependencyResolver;
+import std.env.Env;
+import std.fs.Dir;
+import std.fs.File;
+import std.io.Console;
+import std.path.Path;
+import std.process.Command;
+
+/**
+ * Invokes {@code krelpinc} for single packages and multi-package {@code [workspace]} builds.
+ */
+public class CompilerRunner {
+    private ManifestLoader loader = new ManifestLoader();
+    private DependencyResolver resolver = new DependencyResolver();
+
+    public String build(&BuildProfile profile, &TargetTriple target) throws KpmError {
+        Workspace? ws = this.loader.loadWorkspace("krelpin.toml");
+        if (ws != null) {
+            var w = ws ?: new Workspace(new Vec<String>());
+            var members = w.getMembers();
+            for (var member : members) {
+                String _bin = this.buildPackage(member, profile, target);
+            }
+            return "";
+        }
+        return this.buildPackage(".", profile, target);
+    }
+
+    public void run(&BuildProfile profile, &TargetTriple target, &Vec<String> forwardArgs) throws KpmError {
+        Workspace? ws = this.loader.loadWorkspace("krelpin.toml");
+        if (ws != null) {
+            throw new KpmError("'kpm run' must be invoked inside a binary package directory, not a workspace root");
+        }
+        String binPath = this.buildPackage(".", profile, target);
+        if (binPath.isEmpty()) {
+            throw new KpmError("cannot run a library package (no binary entry point)");
+        }
+        String launch = String.format("./{}", &binPath);
+        Console.println(String.format("     Running `{}`", &binPath));
+        mut var cmd = new Command(&launch);
+        for (var a : forwardArgs) {
+            cmd.arg(a);
+        }
+        int code = cmd.status();
+        if (code != 0) {
+            Env.exit(code);
+        }
+    }
+
+    public void check() throws KpmError {
+        Workspace? ws = this.loader.loadWorkspace("krelpin.toml");
+        if (ws != null) {
+            var w = ws ?: new Workspace(new Vec<String>());
+            var members = w.getMembers();
+            for (var member : members) {
+                this.checkPackage(member);
+            }
+            return;
+        }
+        this.checkPackage(".");
+    }
+
+    private String buildPackage(&String pkgDir, &BuildProfile profile, &TargetTriple target) throws KpmError {
+        String manifestPath = this.relJoin(pkgDir, "krelpin.toml");
+        Manifest manifest = this.loader.load(&manifestPath);
+        String entryPath = this.relJoin(pkgDir, manifest.getEntry());
+        if (!File.exists(&entryPath)) {
+            Console.println(String.format("    Skipping library {} v{}", manifest.getName(), manifest.getVersion()));
+            return "";
+        }
+
+        Vec<String> includes = this.resolver.resolveIncludeDirs(&manifest, pkgDir);
+        String relOutDir = target.outputDir(profile);
+        String outDir = this.relJoin(pkgDir, &relOutDir);
+        if (!Dir.createAll(&outDir)) {
+            throw new KpmError(String.format("failed to create output directory '{}'", &outDir));
+        }
+        String binName = String.format("{}{}", manifest.getName(), target.binaryExtension());
+        String outBin = Path.join(&outDir, &binName);
+
+        if (target.isHost()) {
+            Console.println(String.format(
+                "   Compiling {} v{} ({})",
+                manifest.getName(),
+                manifest.getVersion(),
+                profile.label()
+            ));
+        } else {
+            Console.println(String.format(
+                "   Compiling {} v{} ({} for {})",
+                manifest.getName(),
+                manifest.getVersion(),
+                profile.label(),
+                target.getTriple()
+            ));
+        }
+
+        mut var cmd = this.createCompilerCmd("build", &entryPath, &includes);
+        cmd.arg(&profile.optFlag());
+        if (!target.isHost()) {
+            cmd.arg("--target");
+            cmd.arg(target.getTriple());
+        }
+        cmd.arg("-o");
+        cmd.arg(&outBin);
+
+        int code = cmd.status();
+        if (code != 0) {
+            throw new KpmError(String.format("compilation failed for '{}' with exit code {}", manifest.getName(), code));
+        }
+        return outBin;
+    }
+
+    private void checkPackage(&String pkgDir) throws KpmError {
+        String manifestPath = this.relJoin(pkgDir, "krelpin.toml");
+        Manifest manifest = this.loader.load(&manifestPath);
+        String entryPath = this.relJoin(pkgDir, manifest.getEntry());
+        if (!File.exists(&entryPath)) {
+            Console.println(String.format("    Skipping library {} v{}", manifest.getName(), manifest.getVersion()));
+            return;
+        }
+
+        Vec<String> includes = this.resolver.resolveIncludeDirs(&manifest, pkgDir);
+        Console.println(String.format("    Checking {} v{}", manifest.getName(), manifest.getVersion()));
+
+        var cmd = this.createCompilerCmd("check", &entryPath, &includes);
+        int code = cmd.status();
+        if (code != 0) {
+            throw new KpmError(String.format("check failed for '{}' with exit code {}", manifest.getName(), code));
+        }
+    }
+
+    private Command createCompilerCmd(&String subcmd, &String entry, &Vec<String> includes) {
+        String compiler = Env.getOr("KRELPINC", "krelpinc");
+        mut var cmd = new Command(&compiler);
+        cmd.arg(subcmd);
+        cmd.arg(entry);
+        for (var inc : includes) {
+            cmd.arg("-I");
+            cmd.arg(inc);
+        }
+        return cmd;
+    }
+
+    private String relJoin(&String base, &String child) {
+        return base == "." ? ("" + child) : Path.join(base, child);
+    }
+}

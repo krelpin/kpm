@@ -1,0 +1,30 @@
+package kpm.model;
+
+/**
+ * Compilation profile controlling optimization level and target subdirectory.
+ */
+public enum BuildProfile {
+    Debug,
+    Release;
+
+    public String dirName() {
+        return switch (this) {
+            BuildProfile.Debug -> "debug",
+            BuildProfile.Release -> "release"
+        };
+    }
+
+    public String optFlag() {
+        return switch (this) {
+            BuildProfile.Debug -> "-O0",
+            BuildProfile.Release -> "-O3"
+        };
+    }
+
+    public String label() {
+        return switch (this) {
+            BuildProfile.Debug -> "dev [unoptimized]",
+            BuildProfile.Release -> "release [optimized]"
+        };
+    }
+}

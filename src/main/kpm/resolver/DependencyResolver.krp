@@ -1,0 +1,89 @@
+package kpm.resolver;
+
+import kpm.manifest.ManifestLoader;
+import kpm.model.DepSource;
+import kpm.model.Dependency;
+import kpm.model.KpmError;
+import kpm.model.Manifest;
+import kpm.resolver.GitFetcher;
+import std.fs.Dir;
+import std.fs.File;
+import std.path.Path;
+
+/**
+ * Recursively resolves local {@code path} and remote {@code git} dependencies into compiler include directories.
+ */
+public class DependencyResolver {
+    private ManifestLoader loader = new ManifestLoader();
+    private GitFetcher git = new GitFetcher();
+
+    public Vec<String> resolveIncludeDirs(&Manifest root, &String rootDir) throws KpmError {
+        mut Vec<String> includes = new Vec<String>();
+        mut var visited = new HashSet<String>();
+        this.walk(root, rootDir, &mut includes, &mut visited);
+        return includes;
+    }
+
+    public void updateAll(&Manifest root) throws KpmError {
+        var deps = root.getDependencies();
+        for (var dep : deps) {
+            switch (dep.getSource()) {
+                DepSource.Git(u, b, t, r) -> this.git.updateCached(dep.getName(), &u, &b, &t, &r),
+                _ -> {}
+            }
+        }
+    }
+
+    private void walk(
+        &Manifest manifest,
+        &String baseDir,
+        &mut Vec<String> includes,
+        &mut HashSet<String> visited
+    ) throws KpmError {
+        var deps = manifest.getDependencies();
+        for (var dep : deps) {
+            String depRoot = this.resolveRoot(dep, baseDir);
+            if (visited.contains(&depRoot)) {
+                continue;
+            }
+            visited.insert("" + &depRoot);
+
+            String depSrcMain = Path.join(&depRoot, "src/main");
+            String depSrc = Dir.exists(&depSrcMain) ? depSrcMain : Path.join(&depRoot, "src");
+            if (!Dir.exists(&depSrc)) {
+                throw new KpmError(String.format(
+                    "dependency '{}' source directory '{}' not found",
+                    dep.getName(),
+                    &depSrc
+                ));
+            }
+            includes.push(depSrc);
+
+            String nestedManifest = Path.join(&depRoot, "krelpin.toml");
+            if (File.exists(&nestedManifest)) {
+                Manifest sub = this.loader.load(&nestedManifest);
+                this.walk(&sub, &depRoot, includes, visited);
+            }
+        }
+    }
+
+    private String resolveRoot(&Dependency dep, &String baseDir) throws KpmError {
+        return switch (dep.getSource()) {
+            DepSource.LocalPath(p) -> this.resolveLocal(baseDir, &p),
+            DepSource.Git(u, b, t, r) -> this.git.ensureCloned(dep.getName(), &u, &b, &t, &r),
+            DepSource.Registry(v) -> this.failRegistry(dep.getName(), &v)
+        };
+    }
+
+    private String resolveLocal(&String baseDir, &String relPath) {
+        return baseDir == "." ? ("" + relPath) : Path.join(baseDir, relPath);
+    }
+
+    private String failRegistry(&String name, &String version) throws KpmError {
+        throw new KpmError(String.format(
+            "dependency '{}' (version '{}') requires a registry; use '--path' or '--git' / '--github'",
+            name,
+            version
+        ));
+    }
+}

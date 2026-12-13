@@ -1,0 +1,24 @@
+package kpm.cli;
+
+import kpm.model.BuildProfile;
+import kpm.model.DepSource;
+import kpm.model.TargetTriple;
+
+/**
+ * Parsed KPM command-line subcommands.
+ */
+public enum CliCommand {
+    New(String name, bool isLib),
+    Init(bool isLib),
+    Build(BuildProfile profile, TargetTriple target),
+    Run(BuildProfile profile, TargetTriple target, Vec<String> args),
+    Check,
+    Test(String filter),
+    Clean,
+    Add(String name, DepSource source),
+    Remove(String name),
+    Update,
+    TargetList,
+    Version,
+    Help;
+}

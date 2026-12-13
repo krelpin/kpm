@@ -1,0 +1,10 @@
+package kpm.model;
+
+/**
+ * Multi-package workspace definition declared under {@code [workspace]} in {@code krelpin.toml}.
+ */
+@Getters
+@AllArgsConstructor
+public class Workspace {
+    private Vec<String> members;
+}

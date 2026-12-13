@@ -1,0 +1,18 @@
+package kpm.model;
+
+import kpm.model.DepSource;
+
+/**
+ * A package dependency entry declared under {@code [dependencies]} in {@code krelpin.toml}.
+ */
+@Getters
+@AllArgsConstructor
+@Builder
+public class Dependency {
+    private String name;
+    private DepSource source;
+
+    public Dependency cloneDep() {
+        return new Dependency("" + &this.name, this.source.cloneSource());
+    }
+}

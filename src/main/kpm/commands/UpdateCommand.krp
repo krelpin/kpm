@@ -1,0 +1,33 @@
+package kpm.commands;
+
+import kpm.commands.KpmCommand;
+import kpm.manifest.ManifestLoader;
+import kpm.model.KpmError;
+import kpm.model.Manifest;
+import kpm.model.Workspace;
+import kpm.resolver.DependencyResolver;
+import std.path.Path;
+
+/**
+ * Refreshes cached Git dependencies for a package or workspace ({@code kpm update}).
+ */
+public class UpdateCommand implements KpmCommand {
+    private ManifestLoader loader = new ManifestLoader();
+    private DependencyResolver resolver = new DependencyResolver();
+
+    public void execute() throws KpmError {
+        Workspace? ws = this.loader.loadWorkspace("krelpin.toml");
+        if (ws != null) {
+            var w = ws ?: new Workspace(new Vec<String>());
+            var members = w.getMembers();
+            for (var member : members) {
+                String mp = Path.join(member, "krelpin.toml");
+                Manifest m = this.loader.load(&mp);
+                this.resolver.updateAll(&m);
+            }
+            return;
+        }
+        Manifest manifest = this.loader.load("krelpin.toml");
+        this.resolver.updateAll(&manifest);
+    }
+}

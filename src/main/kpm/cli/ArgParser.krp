@@ -1,0 +1,203 @@
+package kpm.cli;
+
+import kpm.cli.CliCommand;
+import kpm.model.BuildProfile;
+import kpm.model.DepSource;
+import kpm.model.KpmError;
+import kpm.model.TargetTriple;
+
+/**
+ * Parses process command-line arguments into a {@link CliCommand}.
+ */
+public class ArgParser {
+    public CliCommand parse(&Vec<String> args) throws KpmError {
+        if (args.len() < 2) {
+            return CliCommand.Help;
+        }
+        var cmd = &args[1];
+        if (cmd == "help" || cmd == "-h" || cmd == "--help") {
+            return CliCommand.Help;
+        }
+        if (cmd == "version" || cmd == "-V" || cmd == "--version") {
+            return CliCommand.Version;
+        }
+        if (cmd == "new") {
+            return this.parseNew(args);
+        }
+        if (cmd == "init") {
+            return this.parseInit(args);
+        }
+        if (cmd == "build") {
+            return this.parseBuild(args);
+        }
+        if (cmd == "run") {
+            return this.parseRun(args);
+        }
+        if (cmd == "check") {
+            return CliCommand.Check;
+        }
+        if (cmd == "test") {
+            return this.parseTest(args);
+        }
+        if (cmd == "clean") {
+            return CliCommand.Clean;
+        }
+        if (cmd == "add") {
+            return this.parseAdd(args);
+        }
+        if (cmd == "remove") {
+            return this.parseRemove(args);
+        }
+        if (cmd == "update") {
+            return CliCommand.Update;
+        }
+        if (cmd == "target") {
+            return this.parseTarget(args);
+        }
+        throw new KpmError(String.format("unknown command '{}' (run 'kpm help')", cmd));
+    }
+
+    private CliCommand parseNew(&Vec<String> args) throws KpmError {
+        mut bool isLib = false;
+        mut String name = "";
+        for (mut int i = 2; i < args.len(); i++) {
+            var arg = &args[i];
+            if (arg == "--lib") {
+                isLib = true;
+            } else if (name.isEmpty()) {
+                name = "" + arg;
+            } else {
+                throw new KpmError(String.format("unexpected argument '{}' for 'new'", arg));
+            }
+        }
+        if (name.isEmpty()) {
+            throw new KpmError("usage: kpm new [--lib] <project-name>");
+        }
+        return CliCommand.New(name, isLib);
+    }
+
+    private CliCommand parseInit(&Vec<String> args) throws KpmError {
+        mut bool isLib = false;
+        for (mut int i = 2; i < args.len(); i++) {
+            var arg = &args[i];
+            if (arg == "--lib") {
+                isLib = true;
+            } else {
+                throw new KpmError(String.format("unknown init flag '{}'", arg));
+            }
+        }
+        return CliCommand.Init(isLib);
+    }
+
+    private CliCommand parseBuild(&Vec<String> args) throws KpmError {
+        mut BuildProfile profile = BuildProfile.Debug;
+        mut String triple = "";
+        for (mut int i = 2; i < args.len(); i++) {
+            var flag = &args[i];
+            if (flag == "--release" || flag == "-r") {
+                profile = BuildProfile.Release;
+            } else if (flag == "--target" && i + 1 < args.len()) {
+                triple = "" + &args[i + 1];
+                i++;
+            } else {
+                throw new KpmError(String.format("unknown build flag '{}'", flag));
+            }
+        }
+        return CliCommand.Build(profile, new TargetTriple(triple));
+    }
+
+    private CliCommand parseRun(&Vec<String> args) throws KpmError {
+        mut BuildProfile profile = BuildProfile.Debug;
+        mut String triple = "";
+        mut Vec<String> forward = new Vec<String>();
+        mut bool passthrough = false;
+        for (mut int i = 2; i < args.len(); i++) {
+            var flag = &args[i];
+            if (passthrough) {
+                forward.push("" + flag);
+            } else if (flag == "--") {
+                passthrough = true;
+            } else if (flag == "--release" || flag == "-r") {
+                profile = BuildProfile.Release;
+            } else if (flag == "--target" && i + 1 < args.len()) {
+                triple = "" + &args[i + 1];
+                i++;
+            } else {
+                throw new KpmError(String.format("unknown run flag '{}'", flag));
+            }
+        }
+        return CliCommand.Run(profile, new TargetTriple(triple), forward);
+    }
+
+    private CliCommand parseAdd(&Vec<String> args) throws KpmError {
+        if (args.len() < 3) {
+            throw new KpmError("usage: kpm add <name> (--path <dir> | --git <url|owner/repo>) [--branch <b> | --tag <t> | --rev <sha>]");
+        }
+        String name = "" + &args[2];
+        mut String depPath = "";
+        mut String gitUrl = "";
+        mut String branch = "";
+        mut String tag = "";
+        mut String rev = "";
+
+        for (mut int i = 3; i < args.len(); i++) {
+            var flag = &args[i];
+            if (flag == "--path" && i + 1 < args.len()) {
+                depPath = "" + &args[i + 1];
+                i++;
+            } else if (flag == "--git" && i + 1 < args.len()) {
+                gitUrl = this.normalizeGitUrl(&args[i + 1]);
+                i++;
+            } else if (flag == "--branch" && i + 1 < args.len()) {
+                branch = "" + &args[i + 1];
+                i++;
+            } else if (flag == "--tag" && i + 1 < args.len()) {
+                tag = "" + &args[i + 1];
+                i++;
+            } else if (flag == "--rev" && i + 1 < args.len()) {
+                rev = "" + &args[i + 1];
+                i++;
+            } else {
+                throw new KpmError(String.format("unknown add flag '{}'", flag));
+            }
+        }
+        if (!depPath.isEmpty()) {
+            return CliCommand.Add(name, DepSource.LocalPath(depPath));
+        }
+        if (!gitUrl.isEmpty()) {
+            return CliCommand.Add(name, DepSource.Git(gitUrl, branch, tag, rev));
+        }
+        throw new KpmError("specify '--path <dir>' or '--git <url|owner/repo>'");
+    }
+
+    private String normalizeGitUrl(&String raw) {
+        if (raw.contains("://") || raw.contains("@")) {
+            return "" + raw;
+        }
+        return String.format("https://github.com/{}.git", raw);
+    }
+
+    private CliCommand parseTest(&Vec<String> args) throws KpmError {
+        if (args.len() < 3) {
+            return CliCommand.Test("");
+        }
+        if (args.len() > 3) {
+            throw new KpmError("usage: kpm test [filter]");
+        }
+        return CliCommand.Test("" + &args[2]);
+    }
+
+    private CliCommand parseRemove(&Vec<String> args) throws KpmError {
+        if (args.len() < 3) {
+            throw new KpmError("usage: kpm remove <name>");
+        }
+        return CliCommand.Remove("" + &args[2]);
+    }
+
+    private CliCommand parseTarget(&Vec<String> args) throws KpmError {
+        if (args.len() == 2 || &args[2] == "list") {
+            return CliCommand.TargetList;
+        }
+        throw new KpmError("usage: kpm target list");
+    }
+}

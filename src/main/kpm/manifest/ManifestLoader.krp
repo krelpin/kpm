@@ -1,0 +1,125 @@
+package kpm.manifest;
+
+import kpm.model.DepSource;
+import kpm.model.Dependency;
+import kpm.model.KpmError;
+import kpm.model.Manifest;
+import kpm.model.Workspace;
+import std.fs.File;
+import std.fs.IoError;
+import toml.Toml;
+import toml.model.TomlError;
+import toml.model.TomlValue;
+
+/**
+ * Loads and validates {@code krelpin.toml} package and workspace manifests via {@code krelpin-toml}.
+ */
+public class ManifestLoader {
+    public Manifest load(&String manifestPath) throws KpmError {
+        TomlValue doc = this.readAndParse(manifestPath);
+        return this.decodeManifest(&doc);
+    }
+
+    public Workspace? loadWorkspace(&String manifestPath) throws KpmError {
+        TomlValue doc = this.readAndParse(manifestPath);
+        TomlValue? wsOpt = doc.get("workspace");
+        if (wsOpt == null) {
+            return null;
+        }
+        TomlValue ws = wsOpt ?: TomlValue.emptyTable();
+        TomlValue? membersOpt = ws.get("members");
+        if (membersOpt == null) {
+            throw new KpmError("'[workspace]' is missing required 'members' array");
+        }
+        TomlValue arr = membersOpt ?: TomlValue.emptyArray();
+        mut Vec<String> members = new Vec<String>();
+        for (mut int i = 0; i < arr.len(); i++) {
+            String? item = (arr.at(i) ?: TomlValue.emptyTable()).asString();
+            if (item != null) {
+                members.push(item ?: "");
+            }
+        }
+        return new Workspace(members);
+    }
+
+    private TomlValue readAndParse(&String path) throws KpmError {
+        if (!File.exists(path)) {
+            throw new KpmError(String.format("could not find '{}'", path));
+        }
+        mut String raw = "";
+        try {
+            raw = File.readText(path);
+        } catch (IoError e) {
+            throw new KpmError(e.describe());
+        }
+        try {
+            return Toml.parse(&raw);
+        } catch (TomlError e) {
+            throw new KpmError(String.format("invalid manifest '{}': {}", path, e.toString()));
+        }
+    }
+
+    private Manifest decodeManifest(&TomlValue doc) throws KpmError {
+        TomlValue? pkgOpt = doc.get("package");
+        if (pkgOpt == null) {
+            throw new KpmError("manifest is missing required '[package]' section");
+        }
+        TomlValue pkg = pkgOpt ?: TomlValue.emptyTable();
+        String? nameOpt = pkg.getString("name");
+        if (nameOpt == null) {
+            throw new KpmError("'[package]' is missing required 'name' field");
+        }
+        return Manifest.builder()
+            .name(nameOpt ?: "")
+            .version(pkg.getString("version") ?: "0.1.0")
+            .edition(pkg.getInt("edition") ?: 2026)
+            .entry(pkg.getString("entry") ?: "src/Main.krp")
+            .dependencies(this.decodeDependencies(doc))
+            .build();
+    }
+
+    private Vec<Dependency> decodeDependencies(&TomlValue doc) throws KpmError {
+        mut Vec<Dependency> out = new Vec<Dependency>();
+        TomlValue? depsOpt = doc.get("dependencies");
+        if (depsOpt == null) {
+            return out;
+        }
+        TomlValue depsTable = depsOpt ?: TomlValue.emptyTable();
+        Vec<String> depNames = depsTable.keys();
+        for (var depName : depNames) {
+            TomlValue entry = depsTable.get(depName) ?: TomlValue.emptyTable();
+            out.push(this.decodeDependency(depName, &entry));
+        }
+        return out;
+    }
+
+    private Dependency decodeDependency(&String name, &TomlValue entry) throws KpmError {
+        if (entry.isTable()) {
+            String? pathOpt = entry.getString("path");
+            if (pathOpt != null) {
+                return new Dependency("" + name, DepSource.LocalPath(pathOpt ?: ""));
+            }
+            String? gitOpt = entry.getString("git");
+            if (gitOpt != null) {
+                return new Dependency(
+                    "" + name,
+                    DepSource.Git(
+                        gitOpt ?: "",
+                        entry.getString("branch") ?: "",
+                        entry.getString("tag") ?: "",
+                        entry.getString("rev") ?: ""
+                    )
+                );
+            }
+            String? verOpt = entry.getString("version");
+            if (verOpt != null) {
+                return new Dependency("" + name, DepSource.Registry(verOpt ?: ""));
+            }
+        }
+        String? strOpt = entry.asString();
+        if (strOpt != null) {
+            return new Dependency("" + name, DepSource.Registry(strOpt ?: ""));
+        }
+        throw new KpmError(String.format("invalid dependency specification for '{}'", name));
+    }
+}

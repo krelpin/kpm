@@ -1,0 +1,127 @@
+package kpm.resolver;
+
+import kpm.model.KpmError;
+import std.env.Env;
+import std.fs.Dir;
+import std.io.Console;
+import std.path.Path;
+import std.process.Command;
+
+/**
+ * Clones and caches remote Git/GitHub dependencies under {@code ~/.kpm/git/}.
+ */
+public class GitFetcher {
+    public String cacheRoot() {
+        String? custom = Env.get("KPM_HOME");
+        if (custom != null) {
+            String base = custom ?: "";
+            return Path.join(&base, "git");
+        }
+        String home = Env.getOr("HOME", ".");
+        String kpmDir = Path.join(&home, ".kpm");
+        return Path.join(&kpmDir, "git");
+    }
+
+    public String ensureCloned(
+        &String name,
+        &String url,
+        &String branch,
+        &String tag,
+        &String rev
+    ) throws KpmError {
+        String root = this.cacheRoot();
+        if (!Dir.createAll(&root)) {
+            throw new KpmError(String.format("failed to create git cache directory '{}'", &root));
+        }
+        String dest = Path.join(&root, name);
+        if (Dir.exists(&dest)) {
+            return dest;
+        }
+        this.cloneRepo(name, url, branch, tag, rev, &dest);
+        return dest;
+    }
+
+    public void updateCached(
+        &String name,
+        &String url,
+        &String branch,
+        &String tag,
+        &String rev
+    ) throws KpmError {
+        String root = this.cacheRoot();
+        String dest = Path.join(&root, name);
+        if (!Dir.exists(&dest)) {
+            String _cloned = this.ensureCloned(name, url, branch, tag, rev);
+            return;
+        }
+        Console.println(String.format("    Updating {} ({})", name, url));
+        mut var cmd = new Command("git");
+        cmd.arg("-C");
+        cmd.arg(&dest);
+        cmd.arg("fetch");
+        cmd.arg("--all");
+        cmd.arg("--tags");
+        int code = cmd.status();
+        if (code != 0) {
+            throw new KpmError(String.format("git fetch failed for '{}' (exit code {})", name, code));
+        }
+        if (!rev.isEmpty()) {
+            this.checkout(&dest, rev, name);
+        } else if (!tag.isEmpty()) {
+            this.checkout(&dest, tag, name);
+        } else {
+            mut var pull = new Command("git");
+            pull.arg("-C");
+            pull.arg(&dest);
+            pull.arg("pull");
+            pull.arg("--ff-only");
+            int _p = pull.status();
+        }
+    }
+
+    private void cloneRepo(
+        &String name,
+        &String url,
+        &String branch,
+        &String tag,
+        &String rev,
+        &String dest
+    ) throws KpmError {
+        Console.println(String.format("    Fetching {} ({})", name, url));
+        mut var cmd = new Command("git");
+        cmd.arg("clone");
+        if (rev.isEmpty()) {
+            cmd.arg("--depth");
+            cmd.arg("1");
+        }
+        if (!branch.isEmpty()) {
+            cmd.arg("--branch");
+            cmd.arg(branch);
+        } else if (!tag.isEmpty()) {
+            cmd.arg("--branch");
+            cmd.arg(tag);
+        }
+        cmd.arg(url);
+        cmd.arg(dest);
+
+        int code = cmd.status();
+        if (code != 0) {
+            throw new KpmError(String.format("git clone failed for '{}' from '{}' (exit code {})", name, url, code));
+        }
+        if (!rev.isEmpty()) {
+            this.checkout(dest, rev, name);
+        }
+    }
+
+    private void checkout(&String repoDir, &String targetRef, &String name) throws KpmError {
+        mut var cmd = new Command("git");
+        cmd.arg("-C");
+        cmd.arg(repoDir);
+        cmd.arg("checkout");
+        cmd.arg(targetRef);
+        int code = cmd.status();
+        if (code != 0) {
+            throw new KpmError(String.format("git checkout '{}' failed for '{}' (exit code {})", targetRef, name, code));
+        }
+    }
+}

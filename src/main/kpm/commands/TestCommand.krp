@@ -1,0 +1,121 @@
+package kpm.commands;
+
+import kpm.commands.KpmCommand;
+import kpm.manifest.ManifestLoader;
+import kpm.model.KpmError;
+import kpm.model.Manifest;
+import kpm.model.Workspace;
+import kpm.resolver.DependencyResolver;
+import std.env.Env;
+import std.fs.Dir;
+import std.io.Console;
+import std.path.Path;
+import std.process.Command;
+
+/**
+ * Discovers and runs packaged test suites under {@code tests/} for a package or workspace ({@code kpm test [filter]}).
+ */
+public class TestCommand implements KpmCommand {
+    private String filter;
+    private ManifestLoader loader = new ManifestLoader();
+    private DependencyResolver resolver = new DependencyResolver();
+
+    public TestCommand(String filter) {
+        this.filter = filter;
+    }
+
+    public void execute() throws KpmError {
+        Workspace? ws = this.loader.loadWorkspace("krelpin.toml");
+        if (ws != null) {
+            var w = ws ?: new Workspace(new Vec<String>());
+            var members = w.getMembers();
+            for (var member : members) {
+                this.runPackageTests(member);
+            }
+            return;
+        }
+        this.runPackageTests(".");
+    }
+
+    private void runPackageTests(&String pkgDir) throws KpmError {
+        String manifestPath = pkgDir == "." ? "krelpin.toml" : Path.join(pkgDir, "krelpin.toml");
+        Manifest manifest = this.loader.load(&manifestPath);
+        String testsRoot = pkgDir == "." ? "src/test" : Path.join(pkgDir, "src/test");
+        if (!Dir.exists(&testsRoot)) {
+            Console.println(String.format("     No tests for {} v{}", manifest.getName(), manifest.getVersion()));
+            return;
+        }
+        Vec<String> testFiles = this.collectTests(&testsRoot);
+        if (testFiles.len() == 0) {
+            Console.println(String.format("     No matching tests for {} v{}", manifest.getName(), manifest.getVersion()));
+            return;
+        }
+
+        mut Vec<String> includes = this.resolver.resolveIncludeDirs(&manifest, pkgDir);
+        String ownSrc = pkgDir == "." ? "src/main" : Path.join(pkgDir, "src/main");
+        if (Dir.exists(&ownSrc)) {
+            includes.push(ownSrc);
+        }
+
+        Console.println(String.format(
+            "     Running {} test file(s) for {} v{}",
+            testFiles.len(),
+            manifest.getName(),
+            manifest.getVersion()
+        ));
+
+        mut int passed = 0;
+        mut int failed = 0;
+        for (var file : testFiles) {
+            if (this.runOne(file, &includes)) {
+                Console.println(String.format("test {} ... ok", file));
+                passed++;
+            } else {
+                Console.println(String.format("test {} ... FAILED", file));
+                failed++;
+            }
+        }
+
+        String summary = failed == 0 ? "ok" : "FAILED";
+        Console.println(String.format(
+            "\ntest result: {}. {} passed; {} failed",
+            &summary,
+            passed,
+            failed
+        ));
+        if (failed > 0) {
+            throw new KpmError(String.format("{} test file(s) failed in '{}'", failed, manifest.getName()));
+        }
+    }
+
+    private Vec<String> collectTests(&String dir) {
+        mut Vec<String> out = new Vec<String>();
+        Vec<String> entries = Dir.list(dir);
+        for (var entry : entries) {
+            String full = Path.join(dir, entry);
+            if (Dir.exists(&full)) {
+                Vec<String> nested = this.collectTests(&full);
+                for (var n : nested) {
+                    out.push("" + n);
+                }
+            } else if (Path.hasExtension(entry, ".krp")) {
+                if (this.filter.isEmpty() || full.contains(&this.filter)) {
+                    out.push(full);
+                }
+            }
+        }
+        return out;
+    }
+
+    private bool runOne(&String testFile, &Vec<String> includes) {
+        String compiler = Env.getOr("KRELPINC", "krelpinc");
+        mut var cmd = new Command(&compiler);
+        cmd.arg("run");
+        cmd.arg(testFile);
+        for (var inc : includes) {
+            cmd.arg("-I");
+            cmd.arg(inc);
+        }
+        return cmd.status() == 0;
+    }
+}

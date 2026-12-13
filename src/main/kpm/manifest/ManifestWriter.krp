@@ -1,0 +1,103 @@
+package kpm.manifest;
+
+import kpm.model.DepSource;
+import kpm.model.Dependency;
+import kpm.model.KpmError;
+import kpm.model.Manifest;
+import std.fs.File;
+import std.fs.IoError;
+import toml.Toml;
+import toml.model.TomlValue;
+
+/**
+ * Serializes {@link Manifest} models into {@code krelpin.toml} using {@code krelpin-toml}.
+ */
+public class ManifestWriter {
+    public String render(&Manifest manifest) {
+        mut Vec<String> rootKeys = new Vec<String>();
+        mut Vec<TomlValue> rootVals = new Vec<TomlValue>();
+
+        rootKeys.push("package");
+        rootVals.push(this.buildPackageTable(manifest));
+
+        rootKeys.push("dependencies");
+        rootVals.push(this.buildDependenciesTable(manifest.getDependencies()));
+
+        TomlValue doc = TomlValue.Table(rootKeys, rootVals);
+        return Toml.stringify(&doc);
+    }
+
+    public void write(&String path, &Manifest manifest) throws KpmError {
+        String content = this.render(manifest);
+        try {
+            File.writeText(path, &content);
+        } catch (IoError e) {
+            throw new KpmError(e.describe());
+        }
+    }
+
+    private TomlValue buildPackageTable(&Manifest manifest) {
+        mut Vec<String> keys = new Vec<String>();
+        mut Vec<TomlValue> vals = new Vec<TomlValue>();
+
+        keys.push("name");
+        vals.push(TomlValue.Str("" + manifest.getName()));
+        keys.push("version");
+        vals.push(TomlValue.Str("" + manifest.getVersion()));
+        keys.push("edition");
+        vals.push(TomlValue.Int(manifest.getEdition()));
+
+        if (!manifest.getEntry().isEmpty() && manifest.getEntry() != "src/Main.krp") {
+            keys.push("entry");
+            vals.push(TomlValue.Str("" + manifest.getEntry()));
+        }
+        return TomlValue.Table(keys, vals);
+    }
+
+    private TomlValue buildDependenciesTable(&Vec<Dependency> deps) {
+        mut Vec<String> keys = new Vec<String>();
+        mut Vec<TomlValue> vals = new Vec<TomlValue>();
+
+        for (var dep : deps) {
+            keys.push("" + dep.getName());
+            vals.push(this.encodeSource(dep.getSource()));
+        }
+        return TomlValue.Table(keys, vals);
+    }
+
+    private TomlValue encodeSource(&DepSource source) {
+        return switch (source) {
+            DepSource.LocalPath(p) -> this.singleFieldTable("path", &p),
+            DepSource.Git(u, b, t, r) -> this.buildGitTable(&u, &b, &t, &r),
+            DepSource.Registry(v) -> TomlValue.Str("" + &v)
+        };
+    }
+
+    private TomlValue singleFieldTable(&String key, &String val) {
+        mut Vec<String> dk = new Vec<String>();
+        mut Vec<TomlValue> dv = new Vec<TomlValue>();
+        dk.push("" + key);
+        dv.push(TomlValue.Str("" + val));
+        return TomlValue.Table(dk, dv);
+    }
+
+    private TomlValue buildGitTable(&String url, &String branch, &String tag, &String rev) {
+        mut Vec<String> dk = new Vec<String>();
+        mut Vec<TomlValue> dv = new Vec<TomlValue>();
+        dk.push("git");
+        dv.push(TomlValue.Str("" + url));
+        if (!branch.isEmpty()) {
+            dk.push("branch");
+            dv.push(TomlValue.Str("" + branch));
+        }
+        if (!tag.isEmpty()) {
+            dk.push("tag");
+            dv.push(TomlValue.Str("" + tag));
+        }
+        if (!rev.isEmpty()) {
+            dk.push("rev");
+            dv.push(TomlValue.Str("" + rev));
+        }
+        return TomlValue.Table(dk, dv);
+    }
+}

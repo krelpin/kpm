@@ -1,0 +1,39 @@
+package kpm.model;
+
+/**
+ * Where a KPM package dependency is fetched from.
+ */
+public enum DepSource {
+    LocalPath(String path),
+    Git(String url, String branch, String tag, String rev),
+    Registry(String version);
+
+    public DepSource cloneSource() {
+        return switch (this) {
+            DepSource.LocalPath(p) -> DepSource.LocalPath("" + &p),
+            DepSource.Git(u, b, t, r) -> DepSource.Git("" + &u, "" + &b, "" + &t, "" + &r),
+            DepSource.Registry(v) -> DepSource.Registry("" + &v)
+        };
+    }
+
+    public String describe() {
+        return switch (this) {
+            DepSource.LocalPath(p) -> String.format("path = \"{}\"", &p),
+            DepSource.Git(u, b, t, r) -> DepSource.describeGit(&u, &b, &t, &r),
+            DepSource.Registry(v) -> String.format("\"{}\"", &v)
+        };
+    }
+
+    private static String describeGit(&String u, &String b, &String t, &String r) {
+        if (!t.isEmpty()) {
+            return String.format("git = \"{}\", tag = \"{}\"", u, t);
+        }
+        if (!b.isEmpty()) {
+            return String.format("git = \"{}\", branch = \"{}\"", u, b);
+        }
+        if (!r.isEmpty()) {
+            return String.format("git = \"{}\", rev = \"{}\"", u, r);
+        }
+        return String.format("git = \"{}\"", u);
+    }
+}

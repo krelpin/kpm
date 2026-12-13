@@ -1,0 +1,17 @@
+package kpm.commands;
+
+import kpm.commands.KpmCommand;
+import kpm.model.KpmError;
+import kpm.model.TargetTriple;
+import std.io.Console;
+
+/**
+ * Displays the active host target triple detected from the system toolchain ({@code kpm target}).
+ */
+public class TargetCommand implements KpmCommand {
+    public void execute() throws KpmError {
+        String host = TargetTriple.detectHost();
+        Console.println(String.format("Host target: {}", &host));
+        Console.println("Pass any clang/cc target triple with: kpm build --target <triple>");
+    }
+}

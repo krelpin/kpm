@@ -1,0 +1,10 @@
+package kpm.commands;
+
+import kpm.model.KpmError;
+
+/**
+ * Common contract implemented by all KPM CLI commands.
+ */
+public interface KpmCommand {
+    void execute() throws KpmError;
+}

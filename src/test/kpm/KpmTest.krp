@@ -1,0 +1,105 @@
+package kpm;
+
+import core.exception.Assert;
+import kpm.cli.ArgParser;
+import kpm.cli.CliCommand;
+import kpm.manifest.ManifestWriter;
+import kpm.model.BuildProfile;
+import kpm.model.DepSource;
+import kpm.model.Dependency;
+import kpm.model.KpmError;
+import kpm.model.Manifest;
+import kpm.model.TargetTriple;
+import toml.Toml;
+import toml.model.TomlError;
+import toml.model.TomlValue;
+
+public class KpmTest {
+    @Test
+    public static void parsesCliFlagsAndGitShorthand() throws KpmError {
+        var parser = new ArgParser();
+
+        mut Vec<String> a1 = new Vec<String>();
+        a1.push("kpm");
+        a1.push("build");
+        a1.push("--release");
+        a1.push("--target");
+        a1.push("aarch64-apple-darwin");
+        CliCommand c1 = parser.parse(&a1);
+        String outDir = switch (c1) {
+            CliCommand.Build(p, t) -> t.outputDir(&p),
+            _ -> ""
+        };
+        Assert.eqStr(&outDir, "target/aarch64-apple-darwin/release");
+
+        mut Vec<String> a2 = new Vec<String>();
+        a2.push("kpm");
+        a2.push("add");
+        a2.push("toml");
+        a2.push("--git");
+        a2.push("krelpin-lang/krelpin-toml");
+        a2.push("--tag");
+        a2.push("v0.1.0");
+        CliCommand c2 = parser.parse(&a2);
+        String desc = switch (c2) {
+            CliCommand.Add(_, src) -> src.describe(),
+            _ -> ""
+        };
+        Assert.eqStr(&desc, "git = \"https://github.com/krelpin-lang/krelpin-toml.git\", tag = \"v0.1.0\"");
+
+        mut Vec<String> a3 = new Vec<String>();
+        a3.push("kpm");
+        a3.push("new");
+        a3.push("--lib");
+        a3.push("core-utils");
+        CliCommand c3 = parser.parse(&a3);
+        bool isLib = switch (c3) {
+            CliCommand.New(_, lib) -> lib,
+            _ -> false
+        };
+        Assert.eqBool(isLib, true);
+    }
+
+    @Test
+    public static void detectsHostTargetAndExtensions() {
+        String host = TargetTriple.detectHost();
+        Assert.isTrue(!host.isEmpty(), "host triple detected");
+
+        var defaultTarget = new TargetTriple("");
+        BuildProfile dbg = BuildProfile.Debug;
+        String hostDir = defaultTarget.outputDir(&dbg);
+        Assert.eqStr(&hostDir, "target/debug");
+
+        var win = new TargetTriple("x86_64-pc-windows-msvc");
+        String ext = win.binaryExtension();
+        Assert.eqStr(&ext, ".exe");
+
+        var wasm = new TargetTriple("wasm32-wasi");
+        String wext = wasm.binaryExtension();
+        Assert.eqStr(&wext, ".wasm");
+    }
+
+    @Test
+    public static void roundTripsGitAndPathManifest() throws TomlError {
+        mut Vec<Dependency> deps = new Vec<Dependency>();
+        deps.push(new Dependency("krelpin-toml", DepSource.LocalPath("../krelpin-toml")));
+        deps.push(new Dependency("http", DepSource.Git("https://github.com/krelpin/http.git", "main", "", "")));
+        Manifest m = Manifest.builder()
+            .name("sample")
+            .version("0.1.0")
+            .edition(2026)
+            .entry("src/main/sample/Main.krp")
+            .dependencies(deps)
+            .build();
+
+        var writer = new ManifestWriter();
+        String rendered = writer.render(&m);
+        TomlValue parsed = Toml.parse(&rendered);
+        var depTbl = parsed.get("dependencies") ?: TomlValue.emptyTable();
+        var httpDep = depTbl.get("http") ?: TomlValue.emptyTable();
+        String gitUrl = httpDep.getString("git") ?: "";
+        String branch = httpDep.getString("branch") ?: "";
+        Assert.eqStr(&gitUrl, "https://github.com/krelpin/http.git");
+        Assert.eqStr(&branch, "main");
+    }
+}

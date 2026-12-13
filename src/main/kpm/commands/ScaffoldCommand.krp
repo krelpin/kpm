@@ -1,0 +1,131 @@
+package kpm.commands;
+
+import kpm.commands.KpmCommand;
+import kpm.manifest.ManifestWriter;
+import kpm.model.Dependency;
+import kpm.model.KpmError;
+import kpm.model.Manifest;
+import std.env.Env;
+import std.fs.Dir;
+import std.fs.File;
+import std.fs.IoError;
+import std.io.Console;
+import std.path.Path;
+
+/**
+ * Creates a new Krelpin package ({@code kpm new [--lib]}) or initializes the current directory ({@code kpm init [--lib]}).
+ */
+public class ScaffoldCommand implements KpmCommand {
+    private String targetName;
+    private bool isLib;
+    private ManifestWriter writer = new ManifestWriter();
+
+    public ScaffoldCommand(String targetName, bool isLib) {
+        this.targetName = targetName;
+        this.isLib = isLib;
+    }
+
+    public void execute() throws KpmError {
+        if (!this.targetName.isEmpty()) {
+            this.createNew(&this.targetName);
+        } else {
+            this.initCurrent();
+        }
+    }
+
+    private void createNew(&String name) throws KpmError {
+        if (Dir.exists(name)) {
+            throw new KpmError(String.format("directory '{}' already exists", name));
+        }
+        this.writeProjectFiles(name, name);
+        String kind = this.isLib ? "library" : "binary";
+        Console.println(String.format("     Created {} package `{}`", &kind, name));
+    }
+
+    private void initCurrent() throws KpmError {
+        if (File.exists("krelpin.toml")) {
+            throw new KpmError("'krelpin.toml' already exists in current directory");
+        }
+        String cwd = Env.currentDir();
+        String name = Path.fileName(&cwd);
+        this.writeProjectFiles(".", &name);
+        String kind = this.isLib ? "library" : "binary";
+        Console.println(String.format("     Initialized {} package `{}`", &kind, &name));
+    }
+
+    private void writeProjectFiles(&String root, &String name) throws KpmError {
+        String pkgName = name.replace("-", "_");
+        String srcPkgDir = Path.join(root, &String.format("src/main/{}", &pkgName));
+        String testPkgDir = Path.join(root, &String.format("src/test/{}", &pkgName));
+        this.ensureDir(&srcPkgDir);
+        this.ensureDir(&testPkgDir);
+
+        String entryRel = this.isLib ? "" : String.format("src/main/{}/Main.krp", &pkgName);
+        String manifestPath = Path.join(root, "krelpin.toml");
+        Manifest manifest = Manifest.builder()
+            .name("" + name)
+            .version("0.1.0")
+            .edition(2026)
+            .entry("" + &entryRel)
+            .dependencies(new Vec<Dependency>())
+            .build();
+        this.writer.write(&manifestPath, &manifest);
+
+        if (this.isLib) {
+            String libPath = Path.join(&srcPkgDir, "Lib.krp");
+            if (!File.exists(&libPath)) {
+                String libSrc = "package " + &pkgName + ";\n\n"
+                    + "public class Lib {\n"
+                    + "    public static int add(int a, int b) {\n"
+                    + "        return a + b;\n"
+                    + "    }\n"
+                    + "}\n";
+                this.writeFile(&libPath, &libSrc);
+            }
+            String testPath = Path.join(&testPkgDir, "LibTest.krp");
+            if (!File.exists(&testPath)) {
+                String testSrc = "package " + &pkgName + ";\n\n"
+                    + "import core.exception.Assert;\n"
+                    + "import " + &pkgName + ".Lib;\n\n"
+                    + "public class LibTest {\n"
+                    + "    @Test\n"
+                    + "    public static void addsNumbers() {\n"
+                    + "        Assert.eqInt(Lib.add(2, 3), 5);\n"
+                    + "    }\n"
+                    + "}\n";
+                this.writeFile(&testPath, &testSrc);
+            }
+        } else {
+            String mainPath = Path.join(root, &entryRel);
+            if (!File.exists(&mainPath)) {
+                String mainSrc = "package " + &pkgName + ";\n\n"
+                    + "import std.io.Console;\n\n"
+                    + "public class Main {\n"
+                    + "    public static void main() {\n"
+                    + "        Console.println(\"Hello from " + name + "!\");\n"
+                    + "    }\n"
+                    + "}\n";
+                this.writeFile(&mainPath, &mainSrc);
+            }
+        }
+
+        String ignorePath = Path.join(root, ".gitignore");
+        if (!File.exists(&ignorePath)) {
+            this.writeFile(&ignorePath, "/target/\n");
+        }
+    }
+
+    private void ensureDir(&String path) throws KpmError {
+        if (!Dir.createAll(path)) {
+            throw new KpmError(String.format("failed to create directory '{}'", path));
+        }
+    }
+
+    private void writeFile(&String path, &String content) throws KpmError {
+        try {
+            File.writeText(path, content);
+        } catch (IoError e) {
+            throw new KpmError(e.describe());
+        }
+    }
+}

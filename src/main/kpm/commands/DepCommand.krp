@@ -1,0 +1,91 @@
+package kpm.commands;
+
+import kpm.commands.KpmCommand;
+import kpm.manifest.ManifestLoader;
+import kpm.manifest.ManifestWriter;
+import kpm.model.DepSource;
+import kpm.model.Dependency;
+import kpm.model.KpmError;
+import kpm.model.Manifest;
+import std.fs.Dir;
+import std.io.Console;
+
+/**
+ * Adds or removes dependencies in {@code krelpin.toml} ({@code kpm add} / {@code kpm remove}).
+ */
+public class DepCommand implements KpmCommand {
+    private String name;
+    private DepSource source;
+    private bool isRemove;
+    private ManifestLoader loader = new ManifestLoader();
+    private ManifestWriter writer = new ManifestWriter();
+
+    public DepCommand(String name, DepSource source, bool isRemove) {
+        this.name = name;
+        this.source = source;
+        this.isRemove = isRemove;
+    }
+
+    public void execute() throws KpmError {
+        if (this.isRemove) {
+            this.remove();
+        } else {
+            this.add();
+        }
+    }
+
+    private void add() throws KpmError {
+        this.validateSource(&this.source);
+        Manifest manifest = this.loader.load("krelpin.toml");
+        mut Vec<Dependency> updated = new Vec<Dependency>();
+        mut bool replaced = false;
+        var existing = manifest.getDependencies();
+        for (var dep : existing) {
+            if (dep.getName() == &this.name) {
+                updated.push(new Dependency("" + &this.name, this.source.cloneSource()));
+                replaced = true;
+            } else {
+                updated.push(dep.cloneDep());
+            }
+        }
+        if (!replaced) {
+            updated.push(new Dependency("" + &this.name, this.source.cloneSource()));
+        }
+        Manifest next = manifest.toBuilder().dependencies(updated).build();
+        this.writer.write("krelpin.toml", &next);
+        Console.println(String.format("      Adding {} ({}) to krelpin.toml", &this.name, this.source.describe()));
+    }
+
+    private void validateSource(&DepSource src) throws KpmError {
+        switch (src) {
+            DepSource.LocalPath(p) -> this.requireDir(&p),
+            _ -> {}
+        }
+    }
+
+    private void requireDir(&String path) throws KpmError {
+        if (!Dir.exists(path)) {
+            throw new KpmError(String.format("dependency path '{}' does not exist", path));
+        }
+    }
+
+    private void remove() throws KpmError {
+        Manifest manifest = this.loader.load("krelpin.toml");
+        mut Vec<Dependency> updated = new Vec<Dependency>();
+        mut bool found = false;
+        var existing = manifest.getDependencies();
+        for (var dep : existing) {
+            if (dep.getName() == &this.name) {
+                found = true;
+            } else {
+                updated.push(dep.cloneDep());
+            }
+        }
+        if (!found) {
+            throw new KpmError(String.format("dependency '{}' is not listed in krelpin.toml", &this.name));
+        }
+        Manifest next = manifest.toBuilder().dependencies(updated).build();
+        this.writer.write("krelpin.toml", &next);
+        Console.println(String.format("    Removing {} from krelpin.toml", &this.name));
+    }
+}

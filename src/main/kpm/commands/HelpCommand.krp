@@ -1,0 +1,41 @@
+package kpm.commands;
+
+import kpm.commands.KpmCommand;
+import kpm.model.KpmError;
+import std.io.Console;
+
+/**
+ * Prints KPM usage documentation or version information.
+ */
+public class HelpCommand implements KpmCommand {
+    private bool showVersion;
+
+    public HelpCommand(bool showVersion) {
+        this.showVersion = showVersion;
+    }
+
+    public void execute() throws KpmError {
+        if (this.showVersion) {
+            Console.println("kpm 0.1.0 (Krelpin Package Manager)");
+            return;
+        }
+        Console.println("kpm — Krelpin Package Manager\n");
+        Console.println("Usage: kpm <command> [options]\n");
+        Console.println("Commands:");
+        Console.println("  new [--lib] <name>                  Create a new Krelpin package (binary or library)");
+        Console.println("  init [--lib]                        Initialize a package in the current directory");
+        Console.println("  build [--release] [--target <t>]    Compile the package or workspace");
+        Console.println("  run [--release] [--target <t>]      Compile and execute the current package");
+        Console.println("  check                               Type & borrow check without producing a binary");
+        Console.println("  test [filter]                       Compile and run @Test suites under src/test/");
+        Console.println("  clean                               Remove target/ build artifacts");
+        Console.println("  add <name> --path <dir>             Add a local path dependency");
+        Console.println("  add <name> --git <url|owner/repo> [--branch|--tag|--rev]");
+        Console.println("                                      Add a Git/GitHub dependency (cached in ~/.kpm/git)");
+        Console.println("  remove <name>                       Remove a dependency from krelpin.toml");
+        Console.println("  update                              Refresh cached Git dependencies");
+        Console.println("  target                              Show host target triple from system toolchain");
+        Console.println("  version                             Print kpm version");
+        Console.println("  help                                Show this help message");
+    }
+}

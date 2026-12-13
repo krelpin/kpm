@@ -1,0 +1,14 @@
+package kpm.model;
+
+/**
+ * Error raised by KPM operations with a user-facing diagnostic message.
+ */
+@Getters
+@AllArgsConstructor
+public class KpmError {
+    private String message;
+
+    public String toString() {
+        return String.format("error: {}", &this.message);
+    }
+}

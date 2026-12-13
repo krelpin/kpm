@@ -1,0 +1,51 @@
+package kpm;
+
+import kpm.cli.ArgParser;
+import kpm.cli.CliCommand;
+import kpm.commands.CleanCommand;
+import kpm.commands.CompilerRunner;
+import kpm.commands.DepCommand;
+import kpm.commands.HelpCommand;
+import kpm.commands.ScaffoldCommand;
+import kpm.commands.TargetCommand;
+import kpm.commands.TestCommand;
+import kpm.commands.UpdateCommand;
+import kpm.model.DepSource;
+import kpm.model.KpmError;
+import std.env.Env;
+import std.io.Console;
+
+public class Main {
+    private static void dispatch(CliCommand command) throws KpmError {
+        var compiler = new CompilerRunner();
+        switch (command) {
+            CliCommand.New(name, isLib) -> new ScaffoldCommand(name, isLib).execute(),
+            CliCommand.Init(isLib) -> new ScaffoldCommand("", isLib).execute(),
+            CliCommand.Build(profile, target) -> {
+                compiler.build(&profile, &target);
+            }
+            CliCommand.Run(profile, target, forwardArgs) -> compiler.run(&profile, &target, &forwardArgs),
+            CliCommand.Check -> compiler.check(),
+            CliCommand.Test(filter) -> new TestCommand(filter).execute(),
+            CliCommand.Clean -> new CleanCommand().execute(),
+            CliCommand.Add(name, source) -> new DepCommand(name, source, false).execute(),
+            CliCommand.Remove(name) -> new DepCommand(name, DepSource.LocalPath(""), true).execute(),
+            CliCommand.Update -> new UpdateCommand().execute(),
+            CliCommand.TargetList -> new TargetCommand().execute(),
+            CliCommand.Version -> new HelpCommand(true).execute(),
+            CliCommand.Help -> new HelpCommand(false).execute()
+        }
+    }
+
+    public static void main() {
+        Vec<String> args = Env.args();
+        var parser = new ArgParser();
+        try {
+            CliCommand cmd = parser.parse(&args);
+            Main.dispatch(cmd);
+        } catch (KpmError e) {
+            Console.eprintln(e.toString());
+            Env.exit(1);
+        }
+    }
+}
